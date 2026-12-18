@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#020103">
+  <title>Ликорис</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23050106'/%3E%3Cpath d='M32 55V36' stroke='%23559146' stroke-width='3'/%3E%3Cg stroke='%23ff2530' fill='none' stroke-width='2'%3E%3Cpath d='M33 32Q9 39 7 12M32 32Q58 38 57 12M32 32Q14 24 20 7M32 32Q46 25 43 7M32 32V5'/%3E%3Cpath stroke-width='4' d='M32 32C4 25 10 52 22 44S49 20 51 35S25 49 25 35S48 28 33 42S8 25 32 32Z'/%3E%3C/g%3E%3C/svg%3E">
+  <style>
+:root {
+  color-scheme: dark;
+  background: #020103;
+  color: #ffece7;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+body { margin: 0; overflow: hidden; }
+main { position: fixed; inset: 0; }
+
+#garden {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+noscript { position: fixed; top: 45%; width: 100%; text-align: center; }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="garden" role="img" aria-label="Распускающийся красный ликорис на ночном лугу" aria-describedby="help"></canvas>
+    <p id="help" class="sr-only">Движение мыши или пальца меняет ракурс. Пробел ставит анимацию на паузу и продолжает её. Щелчок, касание или клавиша R запускает цветение заново.</p>
+    <noscript>Чтобы увидеть цветение, включите JavaScript.</noscript>
+  </main>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('garden');
+  const { PI, cos, sin, sqrt, pow, min, max, abs } = Math;
+  const TAU = PI * 2;
+  const clamp = (x, a, b) => max(a, min(b, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
+  const add = (a, b, k = 1) => [a[0] + b[0]*k, a[1] + b[1]*k, a[2] + b[2]*k];
+  const mul = (a, k) => [a[0]*k, a[1]*k, a[2]*k];
+  const up = [0, 1, 0];
+  const radial = a => [cos(a), 0, sin(a)];
+  const bezier = (a,b,c,d,t) => {
+    const q = 1 - t;
+    return add(add(mul(a,q*q*q),b,3*q*q*t),add(mul(c,3*q*t*t),d,t*t*t));
+  };
+
+  // A seeded garden keeps the same composition throughout a replay.
+  let seed = 34289;
+  function rand(lo = 0, hi = 1) {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return lerp(lo, hi, seed / 4294967296);
+  }
+  const noise = () => rand() + rand() + rand() - 1.5;
+  const stride = 11;
+  const STEM = 0, PETAL = 1, SILK = 2, GOLD = 3, FIELD = 4, DUST = 5, HAZE = 6;
+  let data, count;
+  function begin(capacity) {
+    data = new Float32Array(capacity * stride);
+    count = 0;
+  }
+  function dot(p, rgb, opacity, size, birth, kind, phase = rand()) {
+    if (count === data.length) {
+      const buffer = new Float32Array(count * 2);
+      buffer.set(data);
+      data = buffer;
+    }
+    data[count++] = p[0];
+    data[count++] = p[1];
+    data[count++] = p[2];
+    data[count++] = rgb[0];
+    data[count++] = rgb[1];
+    data[count++] = rgb[2];
+    data[count++] = opacity;
+    data[count++] = size;
+    data[count++] = birth;
+    data[count++] = kind;
+    data[count++] = phase;
+  }
+  function finish() {
+    const a = data.slice(0, count);
+    data = null;
+    return {a, n: a.length / stride};
+  }
+
+  const root = [0, -.26, 0];
+  function stem(detail) {
+    const n = detail ? 12500 : 1350;
+    for (let i = 0; i < n; ++i) {
+      const t = rand(), ang = rand(0, TAU), r = (.054 + .017 * t**14) * sqrt(rand(.45,1));
+      const p = [r*cos(ang) - .038*(1-t)*sin(t*3), lerp(-4.05,root[1],t), r*sin(ang)];
+      const lum = (.235 + .765 * pow(t,1.22)) * rand(.44,1.05) * (.8 - .25*cos(ang));
+      const c = mix([.205,.63,.21], [.67,1.1,.51], t*t);
+      dot(p, mul(c,lum), rand(.53,.98), rand(.9,2.25), -.32 + 1.43*t + rand(-.038,.038), STEM);
+    }
+  }
+
+  function pedicel(origin, end, start, detail) {
+    for (let i = 0; i < (detail ? 540 : 85); ++i) {
+      const t = rand(), a = rand(0,TAU);
+      const p = add(mix(origin,end,t), radial(a),rand(.008,.035));
+      p[1] += .026*sin(a*2) - .035*sin(t*PI);
+      const c = mix([.57,.62,.12], [.97,.64,.12], t**4);
+      dot(p, mul(c,rand(.46,1.12)), rand(.56,.95), rand(1,2.4), start - .27 + .27*t, STEM);
+    }
+  }
+
+  // A petal curls back along its long axis. Its cross-section is cupped,
+  // twisted and slightly rippled, with a narrow line of light at each edge.
+  function petal(base, axis, bend, across, start, scale, detail) {
+    const length = scale * rand(1.59,1.82), width = rand(.064,.106)*scale;
+    const curl = rand(2.81,3.31), roll = rand(-1.45,1.45), drift = rand(-.44,.44);
+    const phase = rand(0,TAU), turn = rand(1.1,1.62), wave = rand(18,29);
+    const tone = rand(.61,.97), duration = rand(1.09,1.46);
+    const steps = detail ? 200 : 68;
+    let x = 0, y = 0;
+    for (let i = 0; i < steps; i++) {
+      const t = (i+.5)/steps;
+      const angle = .10 + turn*t + curl*pow(t,2.04) + .36*t**7 + .09*sin(phase+t*10);
+      x += (length/steps)*cos(angle);
+      y += (length/steps)*sin(angle);
+      const ripple = phase + wave*t;
+      const z = drift*t*t + .028*t*sin(ripple*.48) + .34*sin(3.6*t)*t;
+      const center = add(add(add(base,axis,x),bend,y),across,z);
+      const normal = add(mul(axis,-sin(angle)),bend,cos(angle));
+      const twist = t*roll + .26*sin(t*11+phase) + .13*sin(ripple);
+      const side = add(mul(across,cos(twist)),normal,sin(twist));
+      const face = add(mul(normal,cos(twist)),across,-sin(twist));
+      const w = width * (.13+.96*pow(sin(PI*pow(t,.88)),.76)) *
+                (1+.085*sin(ripple)+.044*sin(2.1*ripple)) * (1-t**22);
+      const amount = detail ? 7 + Math.ceil(9*w/width) : 3 + Math.round(1.7*w/width);
+      for (let j = 0; j < amount; ++j) {
+        const rim = j < (detail ? 2 : 1);
+        const s = rim ? ((detail ? j : i%2) ? 1 : -1) : rand(-1,1);
+        const v = s*w;
+        const fold = w*(.34*s*s + .17*sin(ripple*1.7+s*2)*s*s + .038*cos(s*14));
+        const p = add(add(center,side,v),face,fold);
+        const d = rim ? .002 : (rand() < .03 ? .049 : .009);
+        p[0] += noise()*d;
+        p[1] += noise()*d;
+        p[2] += noise()*d;
+        const light = (.84 + .21*cos(angle*1.75+phase))*(1-.21*t**3);
+        const intensity = (rim ? 1.15 : tone*rand(.65,1.35)) * light;
+        const hot = pow(1-t,15);
+        let color = [1.106*intensity, .016+.044*intensity+.53*hot, .02+.036*intensity];
+        if (rim) color = [1.14, .119+.4*hot, .093];
+        if (rand() < .029) color = [1.35,rand(.28,.93),.32];
+        dot(p, color, rim ? .9 : rand(.53,.98), rim ? 1.68 : rand(.86,2.13),
+            start + duration*t + noise()*.094, PETAL);
+      }
+    }
+  }
+
+  // Long, outward-bowing filaments and short grains of golden pollen.
+  function stamen(base, a, phi, vertical, start, detail) {
+    const side = sin(phi), lift = cos(phi);
+    const angle = vertical ? phi + a : a + .55*side + rand(-.14,.14);
+    const reach = vertical ? rand(1.0,2.035) : rand(2.8,3.88);
+    const height = vertical ? rand(2.87,3.57) : rand(2.27,3.21)+lift*1.03;
+    const end = add(mul(radial(angle),reach),up,height);
+    const c1 = add(add(base, radial(angle-.12*side), vertical ? .37 : 1.31),up,
+                   vertical ? .67 : .32 + lift*.69);
+    const c2 = add(mul(radial(angle+.06*side),reach*.86),up,
+                   vertical ? 1.54 : -.2+lift*1.06);
+    const n = detail ? 510 : 150, delay = rand(1.13,1.55);
+    const period = Math.floor(rand(13,24)), power = rand(.67,1.0);
+    for (let i = 0; i < n; i++) {
+      const t = i/(n-1), p = bezier(base,c1,c2,end,t);
+      const bead = i%period === 0;
+      dot(p, bead ? [1.48,.44,.34] : [.98,.03,.069],
+          (bead ? .92 : .64)*power, bead ? rand(2.45,3.3) : 1.89, start+t*delay, SILK);
+    }
+    const da = rand(-.85,.85), u = [cos(da),sin(da),.5*sin(angle)];
+    for (let i = 0; i < (detail ? 45 : 10); i++) {
+      const t = rand(-1,1);
+      const p = add(end,u,t*.025);
+      p[1] += t*t*.009 + noise()*.014;
+      p[2] += noise()*.012;
+      dot(p,[1.28,rand(.57,1.06),rand(.12,.48)],.89,rand(1.2,2.32),start + delay, GOLD);
+    }
+  }
+
+  function flower(detail) {
+    begin(detail ? 175000 : 26500);
+    stem(detail);
+    const florets = detail ? 8 : 7;
+    for (let k = 0; k < florets; k++) {
+      const vertical = k === florets-1;
+      const a = TAU*k/(florets-1) + rand(-.12,.12);
+      const slope = vertical ? 1.35 : rand(.015,.245) + (k%2 ? .27 : -.12);
+      const radialAxis = radial(a);
+      const axis = add(mul(radialAxis,cos(slope)),up,sin(slope));
+      const perp = add(mul(up,cos(slope)),radialAxis,-sin(slope));
+      const horizontal = radial(a+PI/2);
+      const base = vertical ? [.10,.238,-.055] :
+        add(mul(radialAxis,rand(.265,.38)), up, rand(-.082,.052) + (k%2 ? .074 : -.01));
+      const start = 1.20 + k*.079 + rand(-.04,.04);
+      pedicel(root,base,start,detail);
+      const offset = rand(0,PI/3);
+      for (let j = 0; j < 6; j++) {
+        const angle = offset + j*TAU/6 + rand(-.14,.14);
+        const bend = add(mul(perp,cos(angle)), horizontal,sin(angle));
+        const side = add(mul(horizontal,cos(angle)),perp,-sin(angle));
+        petal(base,axis,bend,side,start+rand(0,.19),vertical ? .93 : 1,detail);
+        stamen(base,a,angle,vertical,2.25+k*.075+rand(0,.26),detail);
+      }
+    }
+    return finish();
+  }
+
+  // Far-off blooms are represented by soft, loose groups of lights.
+  function meadow() {
+    begin(25500);
+    for (let i = 0; i < 104; i++) {
+      const x = rand(-10,10);
+      const y = -1.24 - rand(-.28,.5) + .14*sin(x*2.1) + .18*cos(x*3.7);
+      const size = rand(.19,.415);
+      const start = rand(2.93,4.54), glow = rand(.23,.50);
+      const base = [x,y,0];
+      dot(base,[.48,0,.03],glow*.25,190*size/.37,start+.17,HAZE);
+      for (let j=0; j<8; j++) {
+        const b = j*TAU/8;
+        const head = add(base,[cos(b),sin(b)*.82,0],rand(.28,.86)*size);
+        for (let k=0; k<25; k++) {
+          const t = rand(0,TAU);
+          const p = add(head,[cos(t),sin(t),0],rand(.18,.5)*size);
+          p[1] += noise()*.08;
+          dot(p,rand()<.04 ? [1,.29,.08] : [.98,.016,.038],glow*rand(.32,1),
+              rand(2.6,10.3),start+rand(0,.78),FIELD);
+        }
+        for (let k=0; k<12; k++) {
+          const t = k/12;
+          const p = add(head,[cos(b)*1.45*t,t*t*1.72,0],size);
+          dot(p,[.96,.026,.08],glow*.88,rand(1.95,4.78),start+.58+.5*t,FIELD);
+        }
+      }
+    }
+    return finish();
+  }
+
+  function motes() {
+    begin(1600);
+    for (let k=0;k<1150;k++) {
+      const p = [rand(-10,10),rand(-4.2,4.2),rand(-1,1)];
+      const ember = rand()<.14;
+      const color = rand()<.29 ? [1, .68,.37] : [1,.1,.09];
+      dot(p,color,ember ? rand(.52,1) : rand(.16,.65),
+          ember ? rand(1.8,3.9) : rand(.75,1.86),rand(.97,4.86),DUST);
+    }
+    return finish();
+  }
+
+  const main = flower(true);
+  // Use an independent seed for the smaller flowers and the distant field.
+  seed = 576699783;
+  const others = Array.from({length: 4}, () => flower(false));
+  const background = meadow(), dust = motes();
+  const row = [];
+  for (const sign of [-1,1]) {
+    let x = sign < 0 ? .95 : .97;
+    for (let i=0;x<11;i++) {
+      const y = -rand(1.93,2.52) + .19*sin(sign*x*1.5);
+      row.push({x:x*sign, y, scale:rand(.38,.60), offset:rand(2.05,2.8),
+                rot:rand(0,TAU), speed:rand(.98,1.19), id:i%4});
+      x += rand(.91,1.49);
+    }
+  }
+  row.sort((a,b) => a.scale-b.scale);
+
+  const vert = `
+  precision highp float;
+  attribute vec3 aPoint;
+  attribute vec4 aColor;
+  attribute vec4 aLife;
+  uniform vec4 uView; // projection x, y, pixel scale, elongation of the stem
+  uniform vec4 uModel; // center x,y, scale, brightness
+  uniform vec4 uAngles;
+  uniform vec3 uClock; // global time, local time, sway offset
+  varying vec4 color;
+  varying float soft;
+  void main() {
+    float size = aLife.x, born = aLife.y, type = aLife.z, id = aLife.w;
+    float time = uClock.x, local = uClock.y;
+    float phase = id * 62.83;
+    vec3 p = aPoint;
+    float fade = local - born;
+    if (fade < 0.0) {
+      gl_Position = vec4(2.,2.,2.,1.);
+      gl_PointSize = 1.0;
+      return;
+    }
+    vec3 c = aColor.rgb;
+    float alpha = aColor.a;
+    float scale = uModel.z;
+    float sz = size * uView.z;
+    float life = smoothstep(0.,.21,fade);
+    float pulse = sin(phase + time*(1.2+id*1.5));
+    soft = 0.;
+    if (type < 3.5) {
+      if (type < .5 && p.y < -.26) {
+        p.y = -.26 + (p.y+.26)*uView.w;
+      }
+      if (abs(type - 1.) < .5) {
+        float open = 1. - smoothstep(0.,.67,fade);
+        p.y += open * (.022 + .02*cos(phase));
+        p.xz *= 1. - open*.06;
+        p.xz += vec2(sin(phase),cos(phase)) * open * open * .03;
+      }
+      if (type > 1.5) {
+        p.x += sin(time*.81 + p.z*1.4 + uClock.z)*.011*length(p);
+        life = smoothstep(0.,.11,fade);
+      }
+      if (type < 1.5) {
+        p.xz *= .945+.011*sin(p.y*3.4+time*.8);
+        if (p.y>-.26 || type>.5) p.y = (p.y+.26)*1.062-.26;
+      }
+      float x = p.x*uAngles.x + p.z*uAngles.y;
+      float z = p.z*uAngles.x - p.x*uAngles.y;
+      float y = p.y*uAngles.z + z*uAngles.w;
+      float depth = z*uAngles.z - p.y*uAngles.w;
+      vec2 pos = vec2(x,y);
+      pos.x += sin(time*.56+uClock.z) * .018 * smoothstep(-3.8,.35,p.y);
+      p.xy = pos * scale + uModel.xy;
+      float front = clamp(.86 + .31*depth,.42,1.095);
+      c *= front * uModel.w;
+      if (type < .5) c *= mix(.072,.96,scale*scale)*(1.-.72*smoothstep(-.54,-.09,p.y)*smoothstep(1.38,2.34,local));
+      if (type > 2.5) c *= 1.55;
+      if (type < 1.5) {
+        c *= 1. + .16*pulse;
+        float glint = smoothstep(.965,1.,sin(time*1.9+phase*3.7)) * step(.915,id);
+        c += glint * vec3(.55,.53,.32);
+        sz += .96 * glint * uView.z;
+      }
+      if (type < .5) sz *= .41+.64*scale;
+      else if (type < 1.5) sz *= 1.43-.14*scale;
+      else if (type < 2.5) sz *= 1.14 - .10*scale;
+      else sz *= .8+.13*scale;
+      sz *= .84 + .19*life;
+      alpha *= mix(1.05,1.,scale);
+    } else if (type < 4.5) {
+      soft = 1.;
+      p.x += .035*sin(time*.63+p.y*1.5+p.x);
+      p.y += (1.-life)*.19;
+      alpha *= .86+.22*pulse;
+      life = smoothstep(0.,.68,fade);
+    } else if (type < 5.5) {
+      p.x += .16*sin(time*.28+phase) + .043*p.z;
+      p.y = mod(p.y+4.2+time*(.025+.054*id),8.4)-4.2;
+      alpha *= pow(.50+.50*pulse,1.36)*smoothstep(0.,1.2,fade);
+      soft = .38;
+    } else {
+      soft = 1.5;
+      life = smoothstep(0.,1.2,fade);
+    }
+    gl_Position = vec4(p.xy*uView.xy,0.,1.);
+    float diameter = max(1.36,sz);
+    gl_PointSize = diameter;
+    alpha *= min(1.,sz/diameter)*life;
+    color = vec4(c*alpha, alpha*(type >= 3.5 ? .26 : .93));
+  }`;
+
+  const frag = `
+  precision mediump float;
+  varying vec4 color;
+  varying float soft;
+  void main() {
+    vec2 uv = gl_PointCoord*2.-1.;
+    float r = dot(uv,uv);
+    float coverage = 1.0-smoothstep(.1,1.,r);
+    if (soft > .0) {
+      float t = max(0.,1.-r);
+      coverage = mix(coverage, t*t*t*max(.0,1.-r*soft), min(soft,1.));
+    }
+    gl_FragColor = color * coverage;
+  }`;
+
+  // A separate, low-resolution light pass gives the highlights a gentle halo.
+  const quadVert = `
+  attribute vec2 aVertex;
+  varying vec2 uv;
+  void main(){
+    uv = .5 + .5*aVertex;
+    gl_Position = vec4(aVertex,0.,1.);
+  }`;
+  const blurFrag = `
+  precision mediump float;
+  varying vec2 uv;
+  uniform sampler2D img;
+  uniform vec2 stepPx;
+  void main() {
+    vec3 c = texture2D(img,uv).rgb*.227027;
+    vec2 a = stepPx*1.384615;
+    vec2 b = stepPx*3.230769;
+    c += (texture2D(img,uv+a).rgb+texture2D(img,uv-a).rgb)*.316216;
+    c += (texture2D(img,uv+b).rgb+texture2D(img,uv-b).rgb)*.070270;
+    gl_FragColor = vec4(c,1.);
+  }`;
+  const finishFrag = `
+  precision highp float;
+  varying vec2 uv;
+  uniform sampler2D img;
+  uniform sampler2D halo;
+  uniform vec2 aspect;
+  uniform float dusk;
+  void main() {
+    vec2 pos = (uv-.5)*aspect;
+    float vignette = exp(-dot(pos,pos)*.115);
+    float mist = exp(-pow(abs(pos.y+1.1)*.78,2.));
+    vec3 night = vec3(.006,.003,.009)
+               + vec3(.024,.002,.004) * vignette
+               + vec3(.029,.001,.003) * mist;
+    vec3 light = texture2D(img,uv).rgb;
+    vec3 glow = texture2D(halo,uv).rgb;
+    gl_FragColor = vec4(night*dusk + light + glow*vec3(.50,.45,.46),1.);
+  }`;
+
+  function webglRenderer(gl) {
+    const { ARRAY_BUFFER, FLOAT, FRAMEBUFFER, TEXTURE_2D, RGBA, UNSIGNED_BYTE } = gl;
+    function shader(type,src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s,src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    function program(v,f,attributes,uniforms) {
+      const pr = gl.createProgram();
+      gl.attachShader(pr,shader(gl.VERTEX_SHADER,v));
+      gl.attachShader(pr,shader(gl.FRAGMENT_SHADER,f));
+      attributes.forEach((name,i)=>gl.bindAttribLocation(pr,i,name));
+      gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(pr));
+      const out = {pr};
+      for (const key of uniforms) out[key] = gl.getUniformLocation(pr,key);
+      return out;
+    }
+    const particles = program(vert,frag,['aPoint','aColor','aLife'],['uView','uClock','uModel','uAngles']);
+    const blur = program(quadVert,blurFrag,['aVertex'],['img','stepPx']);
+    const composite = program(quadVert,finishFrag,['aVertex'],['img','halo','aspect','dusk']);
+    function buffer(array) {
+      const b = gl.createBuffer();
+      gl.bindBuffer(ARRAY_BUFFER,b);
+      gl.bufferData(ARRAY_BUFFER,array,gl.STATIC_DRAW);
+      return b;
+    }
+    const quad = buffer(new Float32Array([-1,-1,1,-1,-1,1,1,1]));
+    for (const model of [main,...others,background,dust]) model.vbo = buffer(model.a);
+    function target() {
+      const tex=gl.createTexture(), fb=gl.createFramebuffer();
+      gl.bindTexture(TEXTURE_2D,tex);
+      gl.texParameteri(TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.texParameteri(TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(FRAMEBUFFER,fb);
+      gl.framebufferTexture2D(FRAMEBUFFER,gl.COLOR_ATTACHMENT0,TEXTURE_2D,tex,0);
+      return {tex,fb};
+    }
+    const scene=target(), a=target(), b=target();
+    function allocate(rt,w,h) {
+      rt.w=w; rt.h=h;
+      gl.bindTexture(TEXTURE_2D,rt.tex);
+      gl.texImage2D(TEXTURE_2D,0,RGBA,w,h,0,RGBA,UNSIGNED_BYTE,null);
+    }
+    function resize(w,h) {
+      gl.activeTexture(gl.TEXTURE0);
+      allocate(scene,w,h);
+      const ratio = max(3,h/250);
+      for (const rt of [a,b]) allocate(rt,Math.ceil(w/ratio),Math.ceil(h/ratio));
+    }
+    function start() {
+      gl.bindFramebuffer(FRAMEBUFFER,scene.fb);
+      gl.viewport(0,0,scene.w,scene.h);
+      gl.clearColor(0,0,0,1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(particles.pr);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      gl.enableVertexAttribArray(0);
+      gl.enableVertexAttribArray(1);
+      gl.enableVertexAttribArray(2);
+      gl.uniform4f(particles.uView,2*unit/scene.w,2*unit/scene.h,px,stemFactor);
+    }
+    function draw(model,x,y,scale,brightness,yaw,pitch,local,phase) {
+      if (local<-.34) return;
+      gl.uniform3f(particles.uClock,time,local,phase);
+      gl.uniform4f(particles.uModel,x,y,scale,brightness);
+      gl.uniform4f(particles.uAngles,cos(yaw),sin(yaw),cos(pitch),sin(pitch));
+      gl.bindBuffer(ARRAY_BUFFER,model.vbo);
+      gl.vertexAttribPointer(0,3,FLOAT,false,stride*4,0);
+      gl.vertexAttribPointer(1,4,FLOAT,false,stride*4,3*4);
+      gl.vertexAttribPointer(2,4,FLOAT,false,stride*4,7*4);
+      gl.drawArrays(gl.POINTS,0,model.n);
+    }
+    function blurPass(from,to,dx,dy) {
+      gl.bindFramebuffer(FRAMEBUFFER,to.fb);
+      gl.viewport(0,0,to.w,to.h);
+      gl.bindTexture(TEXTURE_2D,from.tex);
+      gl.uniform2f(blur.stepPx,dx,dy);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    }
+    function end() {
+      gl.disable(gl.BLEND);
+      gl.disableVertexAttribArray(1);
+      gl.disableVertexAttribArray(2);
+      gl.bindBuffer(ARRAY_BUFFER,quad);
+      gl.vertexAttribPointer(0,2,FLOAT,false,0,0);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.useProgram(blur.pr);
+      gl.uniform1i(blur.img,0);
+      blurPass(scene,a,1.12/a.w,0);
+      blurPass(a,b,0,1.12/a.h);
+      gl.bindFramebuffer(FRAMEBUFFER,null);
+      gl.viewport(0,0,scene.w,scene.h);
+      gl.useProgram(composite.pr);
+      gl.bindTexture(TEXTURE_2D,scene.tex);
+      gl.uniform1i(composite.img,0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(TEXTURE_2D,b.tex);
+      gl.uniform1i(composite.halo,1);
+      gl.uniform2f(composite.aspect,scene.w/unit,scene.h/unit);
+      gl.uniform1f(composite.dusk,min(1,time*.43));
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    }
+    return {resize,start,draw,end};
+  }
+
+  // The software renderer reuses the same point cloud when WebGL is off.
+  // Blend the four nearest pixels so the motion stays smooth at low resolutions.
+  function flatRenderer(ctx) {
+    let w, h, image, pixels, buffer;
+    function resize(width,height) {
+      w=width; h=height;
+      image=ctx.createImageData(w,h);
+      pixels=image.data;
+      buffer=new Uint32Array(pixels.buffer);
+    }
+    function start() { buffer.fill(0xff040104); }
+    function blend(i,r,g,b,a) {
+      pixels[i] += (r-pixels[i]*.81)*a;
+      pixels[i+1] += (g-pixels[i+1]*.81)*a;
+      pixels[i+2] += (b-pixels[i+2]*.81)*a;
+    }
+    function draw(model,x,y,scale,brightness,yaw,pitch,local,phase) {
+      if (local<-.3) return;
+      const a=model.a, cy=cos(yaw), sy=sin(yaw), cp=cos(pitch), sp=sin(pitch);
+      const sway=.018*sin(time*.56+phase);
+      for (let i=0; i<a.length; i+=stride) {
+        const age=local-a[i+8], type=a[i+9];
+        if (age<0 || type===HAZE) continue;
+        let X=a[i], Y=a[i+1], Z=a[i+2], v=brightness, size=a[i+7];
+        let opacity=a[i+6]*min(1,age*(type===FIELD ? 1.8 : 6));
+        if (type<FIELD) {
+          if (type===STEM) {
+            if (Y<-.26) Y=-.26+(Y+.26)*stemFactor;
+            v*=scale*scale*(Y>-.25 && local>1.8 ? .49 : .97);
+          } else if (type===PETAL) {
+            X*=.95; Z*=.95;
+            Y=Y*1.055+.015;
+            size*=1.26;
+          }
+          const z=Z*cy-X*sy;
+          X=(X*cy+Z*sy+sway*clamp((Y+3.8)/4.1,0,1))*scale+x;
+          Y=(Y*cp+z*sp)*scale+y;
+          v*=clamp(.88+z*.27,.48,1.12);
+          if (type===GOLD) v*=1.45;
+        } else if (type===DUST) {
+          const t=a[i+10]*TAU;
+          X+=.18*sin(time*.29+t);
+          Y+=.18*sin(time*.42+t);
+          opacity*=.55+.45*cos(time*1.2+t);
+        }
+        X=X*unit+w*.5; Y=h*.5-Y*unit;
+        if (X<1 || X>=w-2 || Y<1 || Y>=h-2) continue;
+        const iX=X|0, iY=Y|0, k=(iY*w+iX)*4, dx=X-iX, dy=Y-iY;
+        const power=v*274;
+        const r=a[i+3]*power, g=a[i+4]*power, b=a[i+5]*power;
+        const energy=opacity*min(2.45,size*px*(type===FIELD ? .39 : .94));
+        blend(k,r,g,b,min(1,(1-dx)*(1-dy)*energy));
+        blend(k+4,r,g,b,min(1,dx*(1-dy)*energy));
+        blend(k+w*4,r,g,b,min(1,(1-dx)*dy*energy));
+        blend(k+w*4+4,r,g,b,min(1,dx*dy*energy));
+      }
+    }
+    function end() { ctx.putImageData(image,0,0); }
+    return {resize,start,draw,end};
+  }
+
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const gl = canvas.getContext('webgl', {
+    alpha: false, depth: false, stencil: false, antialias: false, powerPreference: 'low-power'
+  });
+  let renderer = gl ? webglRenderer(gl) : flatRenderer(canvas.getContext('2d'));
+  let time = preference.matches ? 9 : 0, paused = preference.matches;
+  let unit = 1, px = 1, stemFactor = 1;
+  let mx=0, my=0, yaw=0, pitch=-.17, last=0, request=0;
+  function resize() {
+    const w = max(1,canvas.clientWidth), h = max(1,canvas.clientHeight);
+    const dpr = min(devicePixelRatio || 1,gl ? 2.5 : 1.35,sqrt((gl ? 3700000 : 1320000)/(w*h)));
+    canvas.width = Math.round(w*dpr);
+    canvas.height = Math.round(h*dpr);
+    unit = min(canvas.height/6.4,canvas.width/3.42);
+    px = pow(unit/(900/6.4),.77) * pow(dpr,.21);
+    stemFactor = max(1,canvas.height/(7.42*unit));
+    renderer.resize(canvas.width,canvas.height);
+    redraw();
+  }
+  function render() {
+    const {draw} = renderer;
+    const half = canvas.width*.5/unit;
+    renderer.start();
+    if (time>2.9) draw(background,0,0,1,1,0,0,time,0);
+    for (const item of row) {
+      const {x,y,scale,rot,speed,offset,id} = item;
+      const tx = x + yaw*.38*(1-scale);
+      if (abs(tx)>half+scale*4.25) continue;
+      const local=(time-offset)*speed;
+      draw(others[id],tx,y + (pitch+.17)*.48,scale,.63 + .32*scale,
+           rot+yaw*.86,pitch-.04,local,rot);
+    }
+    draw(main,0,0,1,1,yaw,pitch,time,0);
+    if (time>.9) draw(dust,0,0,1,1,0,0,time,0);
+    renderer.end();
+  }
+  function redraw() {
+    if (!request && !document.hidden) request=requestAnimationFrame(frame);
+  }
+  function frame(now) {
+    request=0;
+    const dt = last ? clamp((now-last)/1000,0,.10) : 0;
+    last=now;
+    if (!paused) {
+      time+=dt;
+      const follow = 1-Math.exp(-dt*3.85);
+      yaw += (.31*sin(time*.12) + mx*2.15 - yaw)*follow;
+      pitch += (-.17 + my*.49 - pitch)*follow;
+    }
+    render();
+    if (!paused) redraw();
+  }
+  function replay() {
+    time=0; last=0; paused=false; redraw();
+  }
+  function toggle() {
+    paused=!paused;
+    last=0;
+    redraw();
+  }
+  let press=null;
+  canvas.addEventListener('pointerdown',e=>{
+    if (!e.isPrimary || e.button!==0) return;
+    press=[e.clientX,e.clientY];
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if (!e.isPrimary) return;
+    if (press && Math.hypot(e.clientX-press[0],e.clientY-press[1])>7) press=null;
+    mx=clamp(e.clientX/canvas.clientWidth-.5,-.5,.5);
+    my=clamp(e.clientY/canvas.clientHeight-.5,-.5,.5);
+  });
+  canvas.addEventListener('pointerup',e=>{
+    if (!e.isPrimary) return;
+    if (press) replay();
+    press=null;
+    if (e.pointerType!=='mouse') mx=my=0;
+  });
+  canvas.addEventListener('pointerleave',()=>{ mx=my=0; });
+  canvas.addEventListener('pointercancel',()=>{ press=null; mx=my=0; });
+  window.addEventListener('keydown',e=>{
+    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    if (e.code==='Space') { e.preventDefault(); toggle(); }
+    if (e.code==='KeyR' || e.code==='Enter') replay();
+  });
+  window.addEventListener('resize',resize);
+  document.addEventListener('visibilitychange',()=>{
+    last=0;
+    cancelAnimationFrame(request);
+    request=0;
+    if (!document.hidden) redraw();
+  });
+  preference.addEventListener('change',()=>{
+    paused=preference.matches;
+    if (paused) time=max(time,9);
+    last=0; redraw();
+  });
+  canvas.addEventListener('webglcontextlost',e=>{
+    e.preventDefault();
+    cancelAnimationFrame(request);
+    request=0;
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    renderer=webglRenderer(gl);
+    last=0;
+    resize();
+  });
+  resize();
+})();
+  </script>
+</body>
+</html>
